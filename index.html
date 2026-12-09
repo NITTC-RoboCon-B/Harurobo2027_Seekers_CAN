@@ -38,8 +38,8 @@
     .edit-name:hover { border-color:var(--blue); color:var(--blue); }
     .add-device { flex:none; min-height:44px; padding:7px 10px; border:1px solid #b9c8d0; border-radius:8px; background:#f6f9fa; color:var(--ink); font:600 .9rem system-ui,sans-serif; cursor:pointer; }
     .add-device:hover { border-color:var(--blue); color:var(--blue); }
-    .inline-editor { grid-column:2; display:flex; gap:8px; align-items:center; margin-top:-5px; }
-    .inline-editor input { min-width:0; flex:1; }
+    .inline-editor { grid-column:2; display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:-5px; }
+    .inline-editor input { min-width:0; flex:1 1 160px; }
     .inline-editor button { white-space:nowrap; }
     .device-add-editor { grid-column:2; display:grid; grid-template-columns:110px 1fr; gap:8px 10px; align-items:center; margin-top:2px; padding:12px; border:1px solid var(--line); border-radius:9px; background:#f8fbfc; }
     .device-add-editor label { font-weight:650; }
@@ -47,6 +47,7 @@
     .device-add-editor .op-picks label { display:flex; gap:7px; align-items:center; font-size:.9rem; font-weight:450; }
     .device-add-editor .op-picks input { width:16px; min-height:16px; }
     .device-add-editor .device-add-actions { grid-column:1 / -1; display:flex; gap:8px; justify-content:flex-end; }
+    .device-add-editor .hint { grid-column:1 / -1; margin:0; }
     .explain { grid-column:2; color:var(--muted); font-size:.91rem; margin-top:-8px; }
     .dynamic { margin-top:20px; padding:16px; border-radius:10px; background:var(--pale); }
     .customize { margin-top:16px; border:1px solid var(--line); border-radius:10px; padding:14px; }
@@ -134,6 +135,7 @@
   let instanceNames={};
   let deviceNames={},customDevices=[];
   let customLabels={};
+  let customDescriptions={},customChoices=[];
   try {
     const shared=location.hash.startsWith('#config=')?JSON.parse(decodeURIComponent(escape(atob(location.hash.slice(8))))):null;
     const local=JSON.parse(localStorage.getItem(storageKey)||'null');
@@ -144,6 +146,8 @@
     if(saved?.deviceNames&&typeof saved.deviceNames==='object')deviceNames=saved.deviceNames;
     if(Array.isArray(saved?.customDevices))customDevices=saved.customDevices;
     if(saved?.customLabels&&typeof saved.customLabels==='object')customLabels=saved.customLabels;
+    if(saved?.customDescriptions&&typeof saved.customDescriptions==='object')customDescriptions=saved.customDescriptions;
+    if(Array.isArray(saved?.customChoices))customChoices=saved.customChoices;
   } catch (_) { /* Ignore malformed shared or saved settings and use defaults. */ }
   const specs = {
     priority: [
@@ -191,24 +195,34 @@
   const isOpAllowed=(op,device)=>{const custom=customDevices.find(x=>Number(x.v)===Number(device));return custom?custom.ops.includes(Number(op.v)):op.devices.includes(Number(device));};
   const instanceKey=()=>`${byId('board').value}:${byId('device').value}`;
   const instanceNameList=()=>instanceNames[instanceKey()]||names.instance;
-  const currentSettings=()=>({board:names.board,instance:names.instance,instanceNames,deviceNames,customDevices,customLabels});
+  const currentSettings=()=>({board:names.board,instance:names.instance,instanceNames,deviceNames,customDevices,customLabels,customDescriptions,customChoices});
+  const aliasFor=(selectId,choiceId)=>customChoices.find(choice=>choice.id===choiceId&&choice.field===selectId&&(selectId!=='instance'||choice.scope===instanceKey()));
+  const selectedAlias=select=>aliasFor(select.id,select.dataset.choiceId);
+  const aliasesFor=select=>customChoices.filter(choice=>choice.field===select.id&&(select.id!=='instance'||choice.scope===instanceKey())&&[...select.options].some(option=>option.value===String(choice.value)));
   function optionCaption(selectId,option) {
     if(selectId==='board'&&option.value!=='')return `${option.value} — ${names.board[Number(option.value)]}`;
     if(selectId==='instance'&&option.value!=='')return `${option.value} — ${instanceNameList()[Number(option.value)]}`;
     if(selectId==='device'&&option.value!=='')return `${option.value} — ${displayDeviceName(option.value)}`;
-    return customLabels[selectId]?.[option.value]||option.textContent;
+    return customLabels[selectId]?.[option.value]?`${option.textContent.split(' — ')[0]} — ${customLabels[selectId][option.value]}`:option.textContent;
   }
   function syncDropdown(select) {
     const ui=dropdowns.get(select.id);if(!ui)return;
     ui.trigger.disabled=select.disabled;
+    ui.editButton.disabled=select.disabled;ui.aliasButton.disabled=select.disabled;
     if(select.disabled){ui.menu.hidden=true;ui.trigger.setAttribute('aria-expanded','false');}
     const selected=[...select.options].find(o=>o.value===select.value);
-    ui.trigger.querySelector('.dropdown-value').textContent=selected?optionCaption(select.id,selected):'選択してください';
+    let selectedChoice=selectedAlias(select);
+    if(selectedChoice&&!aliasesFor(select).some(choice=>choice.id===selectedChoice.id)){delete select.dataset.choiceId;selectedChoice=null;}
+    ui.trigger.querySelector('.dropdown-value').textContent=selectedChoice?`${selectedChoice.value} — ${selectedChoice.label}（別名）`:selected?optionCaption(select.id,selected):'選択してください';
     ui.menu.replaceChildren();
     for(const option of select.options){if(option.value==='')continue;
-      const item=document.createElement('button');item.type='button';item.className='dropdown-option';item.setAttribute('role','option');item.setAttribute('aria-selected',String(option.value===select.value));item.textContent=optionCaption(select.id,option);
-      item.addEventListener('click',()=>{select.value=option.value;ui.menu.hidden=true;ui.trigger.setAttribute('aria-expanded','false');syncDropdown(select);select.dispatchEvent(new Event('change',{bubbles:true}));ui.trigger.focus();});
+      const item=document.createElement('button');item.type='button';item.className='dropdown-option';item.setAttribute('role','option');item.setAttribute('aria-selected',String(option.value===select.value&&!selectedChoice));item.textContent=optionCaption(select.id,option);
+      item.addEventListener('click',()=>{select.value=option.value;delete select.dataset.choiceId;ui.menu.hidden=true;ui.trigger.setAttribute('aria-expanded','false');syncDropdown(select);select.dispatchEvent(new Event('change',{bubbles:true}));ui.trigger.focus();});
       ui.menu.append(item);
+    }
+    for(const choice of aliasesFor(select)){
+      const item=document.createElement('button');item.type='button';item.className='dropdown-option';item.setAttribute('role','option');item.setAttribute('aria-selected',String(choice.id===selectedChoice?.id));item.textContent=`${choice.value} — ${choice.label}（別名）`;
+      item.addEventListener('click',()=>{select.value=String(choice.value);select.dataset.choiceId=choice.id;ui.menu.hidden=true;ui.trigger.setAttribute('aria-expanded','false');syncDropdown(select);select.dispatchEvent(new Event('change',{bubbles:true}));ui.trigger.focus();});ui.menu.append(item);
     }
   }
   function enhanceDropdown(select) {
@@ -220,25 +234,55 @@
     trigger.addEventListener('keydown',e=>{if(e.key==='ArrowDown'){e.preventDefault();menu.hidden=false;trigger.setAttribute('aria-expanded','true');menu.querySelector('button')?.focus();}});
     menu.addEventListener('keydown',e=>{const items=[...menu.querySelectorAll('button')],i=items.indexOf(document.activeElement);if(e.key==='Escape'){menu.hidden=true;trigger.setAttribute('aria-expanded','false');trigger.focus();}else if(e.key==='ArrowDown'){e.preventDefault();items[Math.min(i+1,items.length-1)]?.focus();}else if(e.key==='ArrowUp'){e.preventDefault();items[Math.max(i-1,0)]?.focus();}});
     dropdown.append(trigger,menu);host.append(dropdown);
-    let editor=null,input=null,addEditor=null;
-    if(['board','device','instance'].includes(select.id)){
-      const edit=document.createElement('button');edit.type='button';edit.className='edit-name';edit.textContent='✎ 名前';edit.title=select.id==='instance'?'選択中の名前を、この基板とデバイスの組み合わせに設定':'選択中の表示名を編集';
+    let editor=null,input=null,descriptionInput=null,aliasEditor=null,addEditor=null,editButton=null,aliasButton=null;
+    {
+      const edit=document.createElement('button');edit.type='button';editButton=edit;edit.className='edit-name';edit.textContent='✎ 編集';edit.title='選択中の表示名と説明を編集';
       editor=document.createElement('div');editor.className='inline-editor hidden';
       input=document.createElement('input');input.type='text';input.maxLength=32;input.setAttribute('aria-label','選択肢の表示名');
+      descriptionInput=document.createElement('input');descriptionInput.type='text';descriptionInput.maxLength=180;descriptionInput.placeholder='説明（任意）';descriptionInput.setAttribute('aria-label','選択肢の説明');
       const save=document.createElement('button');save.type='button';save.textContent='保存';
       const cancel=document.createElement('button');cancel.type='button';cancel.className='secondary';cancel.textContent='閉じる';
-      edit.addEventListener('click',()=>{if(select.value===''){ $('cloudStatus').textContent='先に番号を選択してください。';return;}editor.classList.toggle('hidden');input.value=select.id==='board'?names.board[Number(select.value)]:select.id==='instance'?instanceNameList()[Number(select.value)]:displayDeviceName(select.value);input.focus();});
+      edit.addEventListener('click',()=>{
+        if(select.value===''){ $('cloudStatus').textContent='先に選択肢を選んでください。';return;}
+        const alias=selectedAlias(select),code=Number(select.value),base=[...select.options].find(option=>option.value===select.value);
+        input.value=alias?alias.label:select.id==='board'?names.board[code]:select.id==='instance'?instanceNameList()[code]:select.id==='device'?displayDeviceName(code):customLabels[select.id]?.[select.value]||base?.textContent.replace(/^.*? — /,'')||'';
+        descriptionInput.value=alias?alias.description||'':customDescriptions[select.id]?.[select.value]||'';
+        editor.classList.toggle('hidden');input.focus();
+      });
       save.addEventListener('click',()=>{
         if(select.value==='')return;const value=input.value.trim();if(!value){input.focus();return;}
-        if(select.id==='board')names.board[Number(select.value)]=value;
+        const alias=selectedAlias(select),description=descriptionInput.value.trim();
+        if(alias){alias.label=value;alias.description=description;}
+        else if(select.id==='board')names.board[Number(select.value)]=value;
         else if(select.id==='instance'){const key=instanceKey();if(!instanceNames[key])instanceNames[key]=[...names.instance];instanceNames[key][Number(select.value)]=value;}
-        else {const custom=customDevices.find(x=>Number(x.v)===Number(select.value));if(custom)custom.name=value;else deviceNames[select.value]=value;}
+        else if(select.id==='device'){const custom=customDevices.find(x=>Number(x.v)===Number(select.value));if(custom)custom.name=value;else deviceNames[select.value]=value;}
+        else {customLabels[select.id]??={};customLabels[select.id][select.value]=value;}
+        if(!alias){customDescriptions[select.id]??={};if(description)customDescriptions[select.id][select.value]=description;else delete customDescriptions[select.id][select.value];}
         editor.classList.add('hidden');persistNames();syncDropdown(select);
       });
       cancel.addEventListener('click',()=>editor.classList.add('hidden'));
-      editor.append(input,save,cancel);host.append(edit);
+      editor.append(input,descriptionInput,save,cancel);host.append(edit);
+      const addAlias=document.createElement('button');addAlias.type='button';aliasButton=addAlias;addAlias.className='add-device';addAlias.textContent='＋追加';addAlias.title='選択中の番号と同じCANコードの追加表示名を登録';
+      aliasEditor=document.createElement('div');aliasEditor.className='device-add-editor hidden';
+      const aliasNote=document.createElement('p');aliasNote.className='hint';aliasNote.textContent='別名は選択中の番号と同じCANコードを使います。新しいビット値は増えません。';
+      const aliasNameLabel=document.createElement('label');aliasNameLabel.textContent='追加する表示名';
+      const aliasName=document.createElement('input');aliasName.type='text';aliasName.maxLength=32;aliasName.placeholder='例：緊急停止';aliasName.setAttribute('aria-label','追加する表示名');
+      const aliasDescriptionLabel=document.createElement('label');aliasDescriptionLabel.textContent='説明（任意）';
+      const aliasDescription=document.createElement('input');aliasDescription.type='text';aliasDescription.maxLength=180;aliasDescription.placeholder='この選択肢の意味';aliasDescription.setAttribute('aria-label','追加する選択肢の説明');
+      const aliasActions=document.createElement('div');aliasActions.className='device-add-actions';
+      const aliasSave=document.createElement('button');aliasSave.type='button';aliasSave.textContent='追加して共有';
+      const aliasCancel=document.createElement('button');aliasCancel.type='button';aliasCancel.className='secondary';aliasCancel.textContent='閉じる';
+      addAlias.addEventListener('click',()=>{if(select.value===''){ $('cloudStatus').textContent='先に別名を追加する番号を選んでください。';return;}aliasEditor.classList.toggle('hidden');aliasName.value='';aliasDescription.value='';aliasName.focus();});
+      aliasSave.addEventListener('click',()=>{
+        const label=aliasName.value.trim();if(!label){aliasName.focus();return;}
+        const choice={id:`alias_${Date.now()}_${Math.random().toString(36).slice(2,8)}`,field:select.id,value:Number(select.value),label,description:aliasDescription.value.trim()};
+        if(select.id==='instance')choice.scope=instanceKey();
+        customChoices.push(choice);select.dataset.choiceId=choice.id;aliasEditor.classList.add('hidden');persistNames('別名を共有設定へ保存しました。');
+      });
+      aliasCancel.addEventListener('click',()=>aliasEditor.classList.add('hidden'));
+      aliasActions.append(aliasSave,aliasCancel);aliasEditor.append(aliasNote,aliasNameLabel,aliasName,aliasDescriptionLabel,aliasDescription,aliasActions);host.append(addAlias);
       if(select.id==='device'){
-        const add=document.createElement('button');add.type='button';add.className='add-device';add.textContent='＋追加';add.title='予約されている機器番号5〜15に新しい種別を追加';
+        const add=document.createElement('button');add.type='button';add.className='add-device';add.textContent='＋機器追加';add.title='予約されている機器番号5〜15に新しい種別を追加';
         addEditor=document.createElement('div');addEditor.className='device-add-editor hidden';
         const idLabel=document.createElement('label');idLabel.textContent='機器番号（5〜15）';
         const idInput=document.createElement('input');idInput.type='number';idInput.min='5';idInput.max='15';idInput.step='1';idInput.placeholder='未使用番号';idInput.setAttribute('aria-label','追加する機器番号');
@@ -265,8 +309,9 @@
     }
     select.parentNode.insertBefore(host,select);select.classList.add('native-select');
     if(editor)host.after(editor);
-    if(addEditor)(editor||host).after(addEditor);
-    dropdowns.set(select.id,{trigger,menu,editor,input,addEditor});syncDropdown(select);
+    if(aliasEditor)(editor||host).after(aliasEditor);
+    if(addEditor)(aliasEditor||editor||host).after(addEditor);
+    dropdowns.set(select.id,{trigger,menu,editor,input,descriptionInput,aliasEditor,addEditor,editButton,aliasButton});syncDropdown(select);
   }
   document.addEventListener('click',event=>{if(event.target.closest('.custom-selects'))return;for(const ui of dropdowns.values()){ui.menu.hidden=true;ui.trigger.setAttribute('aria-expanded','false');}});
   function options(select, items, placeholder='選択してください') {
@@ -309,10 +354,11 @@
   }
   function help() {
     for (const key of ['priority','kind','board','device','instance','op','version']) {
+      const select=byId(key),alias=selectedAlias(select);
       const item=key==='op' ? specs.ops.find(o=>String(o.v)===byId('op').value) : key==='version' ? (byId('version').value ? {d:'仕様書で定められた版です。現在はversion=1のみ使用します。'} : null) : (key==='board'||key==='instance') ? (byId(key).value!=='' ? {d:key==='board'?'基板番号は0〜15です。PCとマイコンで同じ番号を割り当てます。':(Number(byId('device').value)===0?'基板自体を対象にする場合instance=0です。':'個体番号の表示名は、選択した基板と機器種別の組み合わせごとに設定できます。実機の割り当てに合わせてください。')} : null) : choose(key);
-      byId(key+'Help').textContent=item ? item.d : '選択肢を選ぶと、ここに意味が表示されます。';
+      byId(key+'Help').textContent=alias?.description||customDescriptions[key]?.[select.value]||(item ? item.d : '選択肢を選ぶと、ここに意味が表示されます。');
     }
-    if (byId('board').value) byId('boardHelp').textContent='指令・診断要求では宛先、フィードバック・診断応答では送信元の基板番号です。PCとマイコンで同じ割り当てを使います。';
+    if (byId('board').value&&!selectedAlias(byId('board'))&&!customDescriptions.board?.[byId('board').value]) byId('boardHelp').textContent='指令・診断要求では宛先、フィードバック・診断応答では送信元の基板番号です。PCとマイコンで同じ割り当てを使います。';
   }
   function encodePayload(op) {
     if(!op)return null;
@@ -346,7 +392,7 @@
       return encodePayload(op);
     }
     const label=document.createElement('label');label.htmlFor='stateValue';label.textContent='基板状態（1バイト）';
-    const select=document.createElement('select');select.id='stateValue';for(const [v,n] of [[0,'0 — 無効'],[1,'1 — 許可'],[2,'2 — 異常']])select.add(new Option(n,v));select.value=stateValue;root.append(label,select);select.addEventListener('change',()=>{stateValue=select.value;render();});enhanceDropdown(select);return encodePayload(op);
+    const select=document.createElement('select');select.id='stateValue';for(const [v,n] of [[0,'0 — 無効'],[1,'1 — 許可'],[2,'2 — 異常']])select.add(new Option(n,v));select.value=stateValue;root.append(label,select);select.addEventListener('change',()=>{stateValue=select.value;renderResult(encodePayload(op));});enhanceDropdown(select);return encodePayload(op);
   }
   function render(){
     refreshOptions(); help();
@@ -395,7 +441,7 @@
       if(payload.config){
         const config=payload.config;
         if(Array.isArray(config.board)&&config.board.length===16&&Array.isArray(config.instance)&&config.instance.length===16){
-          names={board:config.board.map(String),instance:normalizeInstanceLabels(config.instance)};instanceNames=normalizeInstanceNameMap(config.instanceNames);deviceNames=config.deviceNames||{};customDevices=Array.isArray(config.customDevices)?config.customDevices:[];customLabels=config.customLabels||{};
+          names={board:config.board.map(String),instance:normalizeInstanceLabels(config.instance)};instanceNames=normalizeInstanceNameMap(config.instanceNames);deviceNames=config.deviceNames||{};customDevices=Array.isArray(config.customDevices)?config.customDevices:[];customLabels=config.customLabels||{};customDescriptions=config.customDescriptions||{};customChoices=Array.isArray(config.customChoices)?config.customChoices:[];
           if(JSON.stringify(config.instance)!==JSON.stringify(names.instance)||JSON.stringify(config.instanceNames||{})!==JSON.stringify(instanceNames))scheduleCloudSave();
           localStorage.setItem(storageKey,JSON.stringify(currentSettings()));render();
           $('cloudStatus').textContent='共有クラウドの最新設定を読み込みました。';return;
@@ -403,7 +449,7 @@
       }
       const local=JSON.parse(localStorage.getItem(storageKey)||'null');
       if(local&&Array.isArray(local.board)&&Array.isArray(local.instance)){
-        names={board:local.board.map(String),instance:normalizeInstanceLabels(local.instance)};instanceNames=normalizeInstanceNameMap(local.instanceNames);deviceNames=local.deviceNames||{};customDevices=Array.isArray(local.customDevices)?local.customDevices:[];customLabels=local.customLabels||{};render();scheduleCloudSave();
+        names={board:local.board.map(String),instance:normalizeInstanceLabels(local.instance)};instanceNames=normalizeInstanceNameMap(local.instanceNames);deviceNames=local.deviceNames||{};customDevices=Array.isArray(local.customDevices)?local.customDevices:[];customLabels=local.customLabels||{};customDescriptions=local.customDescriptions||{};customChoices=Array.isArray(local.customChoices)?local.customChoices:[];render();scheduleCloudSave();
       }else $('cloudStatus').textContent='共有設定を準備しました。表示名を変更すると自動で共有されます。';
     } catch (_) { $('cloudStatus').textContent='共有クラウドに接続できません。端末内の保存設定で起動しました。'; }
   }
