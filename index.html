@@ -221,8 +221,19 @@
       item.addEventListener('click',()=>{select.value=option.value;delete select.dataset.choiceId;ui.menu.hidden=true;ui.trigger.setAttribute('aria-expanded','false');syncDropdown(select);select.dispatchEvent(new Event('change',{bubbles:true}));ui.trigger.focus();});
       ui.menu.append(item);
     }
-    for(const choice of aliasesFor(select)){
-      const item=document.createElement('button');item.type='button';item.className='dropdown-option';item.setAttribute('role','option');item.setAttribute('aria-selected',String(choice.id===selectedChoice?.id));item.textContent=`${choice.value} — ${choice.label}（追加）`;
+    const available = aliasesFor(select);
+    const choices = select.id === 'op'
+      ? customChoices.filter(choice => choice.field === 'op')
+      : available;
+    for(const choice of choices){
+      const compatible = available.includes(choice);
+      const item=document.createElement('button');item.type='button';item.className='dropdown-option';item.setAttribute('role','option');item.setAttribute('aria-selected',String(choice.id===selectedChoice?.id));
+      item.disabled = !compatible;
+      item.textContent = `${choice.value} — ${choice.label}（追加）`;
+      if (!compatible) {
+        const source = specs.ops.find(op => op.v === (choice.base ?? choice.value));
+        item.textContent += source ? ` · ${source.n}と同じ優先度・通信の種類・機器が必要` : ' · 元の操作が未設定';
+      }
       item.addEventListener('click',()=>{select.value=String(choice.base ?? choice.value);select.dataset.choiceId=choice.id;ui.menu.hidden=true;ui.trigger.setAttribute('aria-expanded','false');syncDropdown(select);select.dispatchEvent(new Event('change',{bubbles:true}));ui.trigger.focus();});ui.menu.append(item);
     }
   }
@@ -330,7 +341,14 @@
           const matching=[...template.options].find(o=>Number(o.value)===value);
           choice.base=Number(matching?.value ?? template.value);
         }
-        customChoices.push(choice);if(String(select.value)===String(choice.base ?? value)&&(select.id!=='instance'||scope===instanceKey()))select.dataset.choiceId=choice.id;aliasEditor.classList.add('hidden');persistNames('ビット値と表示名を共有設定へ保存しました。');syncDropdown(select);
+        customChoices.push(choice);
+        if (aliasesFor(select).includes(choice)) {
+          select.value = String(choice.base ?? value);
+          select.dataset.choiceId = choice.id;
+        }
+        aliasEditor.classList.add('hidden');
+        persistNames('ビット値と表示名を共有設定へ保存しました。');
+        dropdowns.get(select.id).trigger.focus();
       });
       aliasCancel.addEventListener('click',()=>aliasEditor.classList.add('hidden'));
       aliasActions.append(aliasSave,aliasCancel);aliasEditor.append(aliasNote,...instanceScopeFields,aliasValueLabel,aliasValue,aliasBits,...(['kind','op','device','version'].includes(select.id)?[templateLabel,template]:[]),aliasNameLabel,aliasName,aliasDescriptionLabel,aliasDescription,aliasActions);host.append(addAlias);
@@ -501,10 +519,15 @@
       if(payload.config){
         const config=payload.config;
         if(Array.isArray(config.board)&&config.board.length===16&&Array.isArray(config.instance)&&config.instance.length===16){
-          names={board:config.board.map(String),instance:normalizeInstanceLabels(config.instance)};instanceNames=normalizeInstanceNameMap(config.instanceNames);deviceNames=config.deviceNames||{};customDevices=Array.isArray(config.customDevices)?config.customDevices:[];customLabels=config.customLabels||{};customDescriptions=config.customDescriptions||{};customChoices=Array.isArray(config.customChoices)?config.customChoices:[];
-          if(JSON.stringify(config.instance)!==JSON.stringify(names.instance)||JSON.stringify(config.instanceNames||{})!==JSON.stringify(instanceNames))scheduleCloudSave();
+          const remoteChoices = Array.isArray(config.customChoices) ? config.customChoices : [];
+          const remoteIds = new Set(remoteChoices.map(choice => choice.id));
+          const localOnlyChoices = customChoices.filter(choice => !remoteIds.has(choice.id));
+          names={board:config.board.map(String),instance:normalizeInstanceLabels(config.instance)};instanceNames=normalizeInstanceNameMap(config.instanceNames);deviceNames=config.deviceNames||{};customDevices=Array.isArray(config.customDevices)?config.customDevices:[];customLabels=config.customLabels||{};customDescriptions=config.customDescriptions||{};customChoices=[...remoteChoices,...localOnlyChoices];
+          const needsSave=localOnlyChoices.length || JSON.stringify(config.instance)!==JSON.stringify(names.instance) || JSON.stringify(config.instanceNames||{})!==JSON.stringify(instanceNames);
           localStorage.setItem(storageKey,JSON.stringify(currentSettings()));render();
-          $('cloudStatus').textContent='共有クラウドの最新設定を読み込みました。';return;
+          if(needsSave) scheduleCloudSave();
+          else $('cloudStatus').textContent='共有クラウドの最新設定を読み込みました。';
+          return;
         }
       }
       const local=JSON.parse(localStorage.getItem(storageKey)||'null');
