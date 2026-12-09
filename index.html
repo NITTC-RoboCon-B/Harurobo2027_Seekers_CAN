@@ -36,6 +36,7 @@
     .native-select { display:none; }
     .edit-name { flex:none; min-height:44px; padding:7px 10px; border:1px solid #b9c8d0; border-radius:8px; background:#f6f9fa; color:var(--ink); font:600 .9rem system-ui,sans-serif; cursor:pointer; }
     .edit-name:hover { border-color:var(--blue); color:var(--blue); }
+    .edit-name:disabled { cursor:not-allowed; opacity:.42; color:#5f6b70; background:#edf1f2; }
     .add-device { flex:none; min-height:44px; padding:7px 10px; border:1px solid #b9c8d0; border-radius:8px; background:#f6f9fa; color:var(--ink); font:600 .9rem system-ui,sans-serif; cursor:pointer; }
     .add-device:hover { border-color:var(--blue); color:var(--blue); }
     .inline-editor { grid-column:2; display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:-5px; }
@@ -208,7 +209,7 @@
   function syncDropdown(select) {
     const ui=dropdowns.get(select.id);if(!ui)return;
     ui.trigger.disabled=select.disabled;
-    ui.editButton.disabled=select.disabled;ui.aliasButton.disabled=select.disabled;
+    ui.editButton.disabled=select.disabled||select.value==='';ui.aliasButton.disabled=false;
     if(select.disabled){ui.menu.hidden=true;ui.trigger.setAttribute('aria-expanded','false');}
     const selected=[...select.options].find(o=>o.value===select.value);
     let selectedChoice=selectedAlias(select);
@@ -264,7 +265,21 @@
       editor.append(input,descriptionInput,save,cancel);host.append(edit);
       const addAlias=document.createElement('button');addAlias.type='button';aliasButton=addAlias;addAlias.className='add-device';addAlias.textContent='＋追加';addAlias.title='選択中の番号と同じCANコードの追加表示名を登録';
       aliasEditor=document.createElement('div');aliasEditor.className='device-add-editor hidden';
-      const aliasNote=document.createElement('p');aliasNote.className='hint';aliasNote.textContent='別名は選択中の番号と同じCANコードを使います。新しいビット値は増えません。';
+      const aliasNote=document.createElement('p');aliasNote.className='hint';aliasNote.textContent='ビット値を選んで表示名を追加します。既存の番号を選ぶと同じCANコードの別名になります。';
+      const aliasValueLabel=document.createElement('label');aliasValueLabel.textContent='ビット値（番号）';
+      const aliasValue=document.createElement('select');aliasValue.setAttribute('aria-label','追加する選択肢のビット値');
+      const aliasBits=document.createElement('p');aliasBits.className='hint';
+      const bitWidth={priority:2,kind:3,board:4,device:4,instance:4,op:8,version:4}[select.id]||4;
+      const updateAliasBits=()=>{const value=Number(aliasValue.value);aliasBits.textContent=aliasValue.value===''?'番号を選ぶとビット表記を表示します。':`${bitWidth}ビット表記：${value.toString(2).padStart(bitWidth,'0')}`;};
+      aliasValue.addEventListener('change',updateAliasBits);
+      let scopeBoard=null,scopeDevice=null;
+      if(select.id==='instance'){
+        const boardLabel=document.createElement('label');boardLabel.textContent='基板';scopeBoard=document.createElement('select');scopeBoard.setAttribute('aria-label','追加先の基板');
+        scopeBoard.add(new Option('基板を選択',''));for(let n=0;n<16;n++)scopeBoard.add(new Option(`${n} — ${names.board[n]}`,String(n)));
+        const deviceLabel=document.createElement('label');deviceLabel.textContent='デバイス';scopeDevice=document.createElement('select');scopeDevice.setAttribute('aria-label','追加先のデバイス');
+        scopeDevice.add(new Option('デバイスを選択',''));for(const device of deviceChoices())scopeDevice.add(new Option(device.n,String(device.v)));
+        aliasEditor.append(boardLabel,scopeBoard,deviceLabel,scopeDevice);
+      }
       const aliasNameLabel=document.createElement('label');aliasNameLabel.textContent='追加する表示名';
       const aliasName=document.createElement('input');aliasName.type='text';aliasName.maxLength=32;aliasName.placeholder='例：緊急停止';aliasName.setAttribute('aria-label','追加する表示名');
       const aliasDescriptionLabel=document.createElement('label');aliasDescriptionLabel.textContent='説明（任意）';
@@ -272,20 +287,26 @@
       const aliasActions=document.createElement('div');aliasActions.className='device-add-actions';
       const aliasSave=document.createElement('button');aliasSave.type='button';aliasSave.textContent='追加して共有';
       const aliasCancel=document.createElement('button');aliasCancel.type='button';aliasCancel.className='secondary';aliasCancel.textContent='閉じる';
-      addAlias.addEventListener('click',()=>{if(select.value===''){ $('cloudStatus').textContent='先に別名を追加する番号を選んでください。';return;}aliasEditor.classList.toggle('hidden');aliasName.value='';aliasDescription.value='';aliasName.focus();});
+      addAlias.addEventListener('click',()=>{const opening=aliasEditor.classList.contains('hidden');aliasEditor.classList.toggle('hidden');if(!opening)return;aliasValue.replaceChildren(new Option('番号を選択',''));if(select.id==='instance'){for(let n=0;n<16;n++)aliasValue.add(new Option(`${n}`,String(n)));if(byId('board').value)scopeBoard.value=byId('board').value;if(byId('device').value)scopeDevice.value=byId('device').value;}else{for(const option of select.options){if(option.value!=='')aliasValue.add(new Option(optionCaption(select.id,option),option.value));}}aliasValue.value=select.value;aliasName.value='';aliasDescription.value='';updateAliasBits();aliasValue.focus();});
       aliasSave.addEventListener('click',()=>{
+        if(aliasValue.value===''){aliasValue.focus();$('cloudStatus').textContent='ビット値（番号）を選んでください。';return;}
+        if(select.id==='instance'&&(!scopeBoard.value||!scopeDevice.value)){$('cloudStatus').textContent='追加先の基板とデバイスを選んでください。';(!scopeBoard.value?scopeBoard:scopeDevice).focus();return;}
         const label=aliasName.value.trim();if(!label){aliasName.focus();return;}
-        const choice={id:`alias_${Date.now()}_${Math.random().toString(36).slice(2,8)}`,field:select.id,value:Number(select.value),label,description:aliasDescription.value.trim()};
-        if(select.id==='instance')choice.scope=instanceKey();
-        customChoices.push(choice);select.dataset.choiceId=choice.id;aliasEditor.classList.add('hidden');persistNames('別名を共有設定へ保存しました。');
+        const value=Number(aliasValue.value),scope=select.id==='instance'?`${scopeBoard.value}:${scopeDevice.value}`:null;
+        const choice={id:`alias_${Date.now()}_${Math.random().toString(36).slice(2,8)}`,field:select.id,value,label,description:aliasDescription.value.trim()};
+        if(select.id==='instance')choice.scope=scope;
+        customChoices.push(choice);if(String(byId(select.id).value)===String(value)&&(select.id!=='instance'||scope===instanceKey()))select.dataset.choiceId=choice.id;aliasEditor.classList.add('hidden');persistNames('ビット値と表示名を共有設定へ保存しました。');syncDropdown(select);
       });
       aliasCancel.addEventListener('click',()=>aliasEditor.classList.add('hidden'));
-      aliasActions.append(aliasSave,aliasCancel);aliasEditor.append(aliasNote,aliasNameLabel,aliasName,aliasDescriptionLabel,aliasDescription,aliasActions);host.append(addAlias);
+      aliasActions.append(aliasSave,aliasCancel);aliasEditor.append(aliasNote,aliasValueLabel,aliasValue,aliasBits,aliasNameLabel,aliasName,aliasDescriptionLabel,aliasDescription,aliasActions);host.append(addAlias);
       if(select.id==='device'){
         const add=document.createElement('button');add.type='button';add.className='add-device';add.textContent='＋機器追加';add.title='予約されている機器番号5〜15に新しい種別を追加';
         addEditor=document.createElement('div');addEditor.className='device-add-editor hidden';
         const idLabel=document.createElement('label');idLabel.textContent='機器番号（5〜15）';
-        const idInput=document.createElement('input');idInput.type='number';idInput.min='5';idInput.max='15';idInput.step='1';idInput.placeholder='未使用番号';idInput.setAttribute('aria-label','追加する機器番号');
+        const idInput=document.createElement('select');idInput.setAttribute('aria-label','追加する機器番号');
+        const deviceBits=document.createElement('p');deviceBits.className='hint';
+        const updateDeviceBits=()=>{const value=Number(idInput.value);deviceBits.textContent=idInput.value===''?'番号を選ぶとビット表記を表示します。':`4ビット表記：${value.toString(2).padStart(4,'0')}`;};
+        idInput.addEventListener('change',updateDeviceBits);
         const nameLabel=document.createElement('label');nameLabel.textContent='表示名';
         const nameInput=document.createElement('input');nameInput.type='text';nameInput.maxLength=32;nameInput.placeholder='例：ポンプ用ESC';nameInput.setAttribute('aria-label','追加する機器の表示名');
         const opTitle=document.createElement('strong');opTitle.textContent='対応する操作を選択';
@@ -294,7 +315,7 @@
         const actions=document.createElement('div');actions.className='device-add-actions';
         const addSave=document.createElement('button');addSave.type='button';addSave.textContent='追加して共有';
         const addCancel=document.createElement('button');addCancel.type='button';addCancel.className='secondary';addCancel.textContent='閉じる';
-        add.addEventListener('click',()=>{addEditor.classList.toggle('hidden');idInput.value='';nameInput.value='';opPicks.querySelectorAll('input').forEach(c=>c.checked=false);idInput.focus();});
+        add.addEventListener('click',()=>{const opening=addEditor.classList.contains('hidden');addEditor.classList.toggle('hidden');if(!opening)return;idInput.replaceChildren(new Option('未使用番号を選択',''));for(let value=5;value<=15;value++){if(!deviceChoices().some(d=>Number(d.v)===value))idInput.add(new Option(`${value} — ${value.toString(2).padStart(4,'0')}`,String(value)));}idInput.value='';nameInput.value='';opPicks.querySelectorAll('input').forEach(c=>c.checked=false);updateDeviceBits();idInput.focus();});
         addSave.addEventListener('click',()=>{
           const value=Number(idInput.value),label=nameInput.value.trim(),ops=[...opPicks.querySelectorAll('input:checked')].map(c=>Number(c.value));
           if(!Number.isInteger(value)||value<5||value>15){$('cloudStatus').textContent='機器番号は5〜15から選んでください。';idInput.focus();return;}
@@ -304,7 +325,7 @@
           customDevices.push({v:value,name:label,ops});addEditor.classList.add('hidden');byId('device').value=String(value);persistNames('機器種別を追加しました。共有設定へ保存します。');
         });
         addCancel.addEventListener('click',()=>addEditor.classList.add('hidden'));
-        actions.append(addSave,addCancel);addEditor.append(idLabel,idInput,nameLabel,nameInput,opTitle,opPicks,actions);host.append(add);
+        actions.append(addSave,addCancel);addEditor.append(idLabel,idInput,deviceBits,nameLabel,nameInput,opTitle,opPicks,actions);host.append(add);
       }
     }
     select.parentNode.insertBefore(host,select);select.classList.add('native-select');
