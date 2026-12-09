@@ -121,7 +121,7 @@
       <div class="status" id="compatibility">項目を選ぶと、仕様との組み合わせを確認します。</div>
     </aside>
   </div>
-  <footer>仕様参照：同じフォルダーの「CANプロトコル.md」。数値は10進数、0x付きの値は16進数です。CANフレーム例は「CAN ID#データ」です。</footer>
+  <footer>仕様参照：同じフォルダーの「CANプロトコル.md」。番号は0x付きの16進数で表示します。CANフレーム例は「CAN ID#データ」です。</footer>
 </main>
 <script>
 (() => {
@@ -202,12 +202,19 @@
   const aliasFor=(selectId,choiceId)=>customChoices.find(choice=>choice.id===choiceId&&choice.field===selectId&&(selectId!=='instance'||choice.scope===instanceKey()));
   const selectedAlias=select=>aliasFor(select.id,select.dataset.choiceId);
   const aliasesFor=select=>customChoices.filter(choice=>choice.field===select.id&&(select.id!=='instance'||choice.scope===instanceKey())&&[...select.options].some(option=>option.value===String(choice.base ?? choice.value)));
+  const hexCode = (value, width=1) => '0x'+Number(value).toString(16).toUpperCase().padStart(width,'0');
+  const codeCaption = (value, caption, width=1) =>
+    hexCode(value,width) + ' — ' + caption.replace(/^.*? — /,'');
   function optionCaption(selectId,option) {
-    if(selectId==='board'&&option.value!=='')return `${option.value} — ${names.board[Number(option.value)]}`;
-    if(selectId==='instance'&&option.value!=='')return `${option.value} — ${instanceNameList()[Number(option.value)]}`;
-    if(selectId==='device'&&option.value!=='')return `${option.value} — ${displayDeviceName(option.value)}`;
-    return customLabels[selectId]?.[option.value]?`${option.textContent.split(' — ')[0]} — ${customLabels[selectId][option.value]}`:option.textContent;
+    if(option.value==='')return option.textContent;
+    const value=Number(option.value);
+    const label=selectId==='board'?names.board[value]:
+      selectId==='instance'?instanceNameList()[value]:
+      selectId==='device'?displayDeviceName(value):
+      customLabels[selectId]?.[option.value]||option.textContent.replace(/^.*? — /,'');
+    return hexCode(value,selectId==='op'?2:1)+' — '+label;
   }
+  const addedCaption = (select,choice) => hexCode(choice.value,select.id==='op'?2:1)+' — '+choice.label+'（追加）';
   function syncDropdown(select) {
     const ui=dropdowns.get(select.id);if(!ui)return;
     ui.trigger.disabled=select.disabled;
@@ -216,7 +223,7 @@
     const selected=[...select.options].find(o=>o.value===select.value);
     let selectedChoice=selectedAlias(select);
     if(selectedChoice&&!aliasesFor(select).some(choice=>choice.id===selectedChoice.id)){delete select.dataset.choiceId;selectedChoice=null;}
-    ui.trigger.querySelector('.dropdown-value').textContent=selectedChoice?`${selectedChoice.value} — ${selectedChoice.label}（追加）`:selected?optionCaption(select.id,selected):'選択してください';
+    ui.trigger.querySelector('.dropdown-value').textContent=selectedChoice?addedCaption(select,selectedChoice):selected?optionCaption(select.id,selected):'選択してください';
     ui.menu.replaceChildren();
     for(const option of select.options){if(option.value==='')continue;
       const item=document.createElement('button');item.type='button';item.className='dropdown-option';item.setAttribute('role','option');item.setAttribute('aria-selected',String(option.value===select.value&&!selectedChoice));item.textContent=optionCaption(select.id,option);
@@ -231,7 +238,7 @@
       const compatible = available.includes(choice);
       const item=document.createElement('button');item.type='button';item.className='dropdown-option';item.setAttribute('role','option');item.setAttribute('aria-selected',String(choice.id===selectedChoice?.id));
       item.disabled = !compatible;
-      item.textContent = `${choice.value} — ${choice.label}（追加）`;
+      item.textContent = addedCaption(select,choice);
       if (!compatible) {
         const source = specs.ops.find(op => op.v === (choice.base ?? choice.value));
         const note = document.createElement('span');
@@ -241,7 +248,7 @@
           const names = devices.map(device => displayDeviceName(device.v));
           const kindNames = specs.kind.filter(kind => [source.kind].flat().includes(kind.v))
             .map(kind => kind.n.split(' — ')[1]);
-          note.textContent = `選択条件：優先度 ${source.priority}・${kindNames.join('／')}・${names.join('／')}`;
+          note.textContent = `選択条件：優先度 ${hexCode(source.priority)}・${kindNames.join('／')}・${names.join('／')}`;
         } else {
           note.textContent = '元の操作が未設定です。';
         }
@@ -298,7 +305,7 @@
       const bitWidth={priority:2,kind:3,board:4,device:4,instance:4,op:8,version:4,stateValue:8}[select.id];
       const maxCode=select.id==='stateValue'?2:2**bitWidth-1;
       aliasValueLabel.textContent='ビット値';
-      aliasValue.placeholder='0〜'+maxCode+' または 0b付きの2進数';
+      aliasValue.placeholder='0x0〜'+hexCode(maxCode)+' または 0b付きの2進数';
       const aliasBits=document.createElement('p');
       aliasBits.className='hint';
       const parseCode=()=>{
@@ -308,7 +315,7 @@
       const updateAliasBits=()=>{
         const n=parseCode();
         const valid=Number.isInteger(n)&&n>=0&&n<=maxCode;
-        aliasBits.textContent=valid?n+' → '+n.toString(2).padStart(bitWidth,'0'):'0〜'+maxCode+' の番号を入力してください。';
+        aliasBits.textContent=valid?hexCode(n,select.id==='op'?2:1)+' → '+n.toString(2).padStart(bitWidth,'0'):'0x0〜'+hexCode(maxCode)+' の番号を入力してください。';
         return valid;
       };
       aliasValue.addEventListener('input',updateAliasBits);
@@ -321,9 +328,9 @@
       let scopeBoard=null,scopeDevice=null;const instanceScopeFields=[];
       if(select.id==='instance'){
         const boardLabel=document.createElement('label');boardLabel.textContent='基板';scopeBoard=document.createElement('select');scopeBoard.setAttribute('aria-label','追加先の基板');
-        scopeBoard.add(new Option('基板を選択',''));for(let n=0;n<16;n++)scopeBoard.add(new Option(`${n} — ${names.board[n]}`,String(n)));
+        scopeBoard.add(new Option('基板を選択',''));for(let n=0;n<16;n++)scopeBoard.add(new Option(codeCaption(n,names.board[n]),String(n)));
         const deviceLabel=document.createElement('label');deviceLabel.textContent='デバイス';scopeDevice=document.createElement('select');scopeDevice.setAttribute('aria-label','追加先のデバイス');
-        scopeDevice.add(new Option('デバイスを選択',''));for(const device of deviceChoices())scopeDevice.add(new Option(device.n,String(device.v)));
+        scopeDevice.add(new Option('デバイスを選択',''));for(const device of deviceChoices())scopeDevice.add(new Option(codeCaption(device.v,device.n),String(device.v)));
         instanceScopeFields.push(boardLabel,scopeBoard,deviceLabel,scopeDevice);
       }
       const aliasNameLabel=document.createElement('label');aliasNameLabel.textContent='追加する表示名';
@@ -335,12 +342,12 @@
       const aliasCancel=document.createElement('button');aliasCancel.type='button';aliasCancel.className='secondary';aliasCancel.textContent='閉じる';
       addAlias.addEventListener('click',()=>{const opening=aliasEditor.classList.contains('hidden');aliasEditor.classList.toggle('hidden');if(!opening)return;template.replaceChildren();
         const entries=select.id==='op'?specs.ops:select.id==='kind'?specs.kind:null;
-        if(entries)for(const item of entries)template.add(new Option(item.n,item.v));
+        if(entries)for(const item of entries)template.add(new Option(codeCaption(item.v,item.n,select.id==='op'?2:1),item.v));
         else for(const option of select.options)if(option.value!=='')template.add(new Option(optionCaption(select.id,option),option.value));
         if(select.value!=='')template.value=select.value;
         if(select.id==='instance'){scopeBoard.value=byId('board').value;scopeDevice.replaceChildren(new Option('デバイスを選択',''));
-          for(const item of deviceChoices())scopeDevice.add(new Option(item.n,item.v));
-          for(const item of customChoices.filter(c=>c.field==='device'))scopeDevice.add(new Option(item.value+' — '+item.label,item.value));
+          for(const item of deviceChoices())scopeDevice.add(new Option(codeCaption(item.v,item.n,select.id==='op'?2:1),item.v));
+          for(const item of customChoices.filter(c=>c.field==='device'))scopeDevice.add(new Option(codeCaption(item.value,item.label),item.value));
           scopeDevice.value=selectedAlias(byId('device'))?.value ?? byId('device').value;}
         aliasValue.value='';aliasName.value='';aliasDescription.value='';updateAliasBits();aliasValue.focus();});
       aliasSave.addEventListener('click',()=>{
@@ -366,9 +373,9 @@
       aliasCancel.addEventListener('click',()=>aliasEditor.classList.add('hidden'));
       aliasActions.append(aliasSave,aliasCancel);aliasEditor.append(aliasNote,...instanceScopeFields,aliasValueLabel,aliasValue,aliasBits,...(['kind','op','device','version'].includes(select.id)?[templateLabel,template]:[]),aliasNameLabel,aliasName,aliasDescriptionLabel,aliasDescription,aliasActions);host.append(addAlias);
       if(select.id==='device'){
-        const add=document.createElement('button');add.type='button';add.className='add-device';add.textContent='＋機器追加';add.title='予約されている機器番号5〜15に新しい種別を追加';
+        const add=document.createElement('button');add.type='button';add.className='add-device';add.textContent='＋機器追加';add.title='予約されている機器番号0x5〜0xFに新しい種別を追加';
         addEditor=document.createElement('div');addEditor.className='device-add-editor hidden';
-        const idLabel=document.createElement('label');idLabel.textContent='機器番号（5〜15）';
+        const idLabel=document.createElement('label');idLabel.textContent='機器番号（0x5〜0xF）';
         const idInput=document.createElement('select');idInput.setAttribute('aria-label','追加する機器番号');
         const deviceBits=document.createElement('p');deviceBits.className='hint';
         const updateDeviceBits=()=>{const value=Number(idInput.value);deviceBits.textContent=idInput.value===''?'番号を選ぶとビット表記を表示します。':`4ビット表記：${value.toString(2).padStart(4,'0')}`;};
@@ -381,10 +388,10 @@
         const actions=document.createElement('div');actions.className='device-add-actions';
         const addSave=document.createElement('button');addSave.type='button';addSave.textContent='追加して共有';
         const addCancel=document.createElement('button');addCancel.type='button';addCancel.className='secondary';addCancel.textContent='閉じる';
-        add.addEventListener('click',()=>{const opening=addEditor.classList.contains('hidden');addEditor.classList.toggle('hidden');if(!opening)return;idInput.replaceChildren(new Option('未使用番号を選択',''));for(let value=5;value<=15;value++){if(!deviceChoices().some(d=>Number(d.v)===value))idInput.add(new Option(`${value} — ${value.toString(2).padStart(4,'0')}`,String(value)));}idInput.value='';nameInput.value='';opPicks.querySelectorAll('input').forEach(c=>c.checked=false);updateDeviceBits();idInput.focus();});
+        add.addEventListener('click',()=>{const opening=addEditor.classList.contains('hidden');addEditor.classList.toggle('hidden');if(!opening)return;idInput.replaceChildren(new Option('未使用番号を選択',''));for(let value=5;value<=15;value++){if(!deviceChoices().some(d=>Number(d.v)===value))idInput.add(new Option(`${hexCode(value)} — ${value.toString(2).padStart(4,'0')}`,String(value)));}idInput.value='';nameInput.value='';opPicks.querySelectorAll('input').forEach(c=>c.checked=false);updateDeviceBits();idInput.focus();});
         addSave.addEventListener('click',()=>{
           const value=Number(idInput.value),label=nameInput.value.trim(),ops=[...opPicks.querySelectorAll('input:checked')].map(c=>Number(c.value));
-          if(!Number.isInteger(value)||value<5||value>15){$('cloudStatus').textContent='機器番号は5〜15から選んでください。';idInput.focus();return;}
+          if(!Number.isInteger(value)||value<5||value>15){$('cloudStatus').textContent='機器番号は0x5〜0xFから選んでください。';idInput.focus();return;}
           if(deviceChoices().some(d=>Number(d.v)===value)){$('cloudStatus').textContent='その機器番号はすでに使われています。別の番号を選んでください。';idInput.focus();return;}
           if(!label){$('cloudStatus').textContent='機器の表示名を入力してください。';nameInput.focus();return;}
           if(!ops.length){$('cloudStatus').textContent='少なくとも1つの対応操作を選んでください。';return;}
@@ -502,9 +509,9 @@
     const canId=fields.reduce((id,[value,width])=>(id<<width)|value,0);
     const idHex=(canId>>>0).toString(16).toUpperCase().padStart(8,'0');
     const bytes=data===null?null:[...data].map(x=>x.toString(16).toUpperCase().padStart(2,'0'));
-    byId('canId').textContent=idHex;
+    byId('canId').textContent='0x'+idHex;
     byId('frame').textContent=bytes===null?'データを入力してください':`${idHex}#${bytes.join('')}`;
-    byId('dataBytes').textContent=bytes===null?'入力待ち':bytes.length?bytes.join(' '):'なし';
+    byId('dataBytes').textContent=bytes===null?'入力待ち':bytes.length?bytes.map(byte=>'0x'+byte).join(' '):'なし';
     byId('dataLength').textContent=bytes===null?'—':`${bytes.length}バイト（DLC ${bytes.length}）`;
     byId('summaryOp').textContent=o.n;
 
