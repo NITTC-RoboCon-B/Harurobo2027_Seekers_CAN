@@ -314,6 +314,17 @@
     }
     if (byId('board').value) byId('boardHelp').textContent='指令・診断要求では宛先、フィードバック・診断応答では送信元の基板番号です。PCとマイコンで同じ割り当てを使います。';
   }
+  function encodePayload(op) {
+    if(!op)return null;
+    if(op.payload==='none')return new Uint8Array();
+    if(op.payload==='float'){
+      const n=floatValue.trim()===''?NaN:Number(floatValue);
+      if(!Number.isFinite(n))return null;
+      const buffer=new ArrayBuffer(4);new DataView(buffer).setFloat32(0,n,true);return new Uint8Array(buffer);
+    }
+    if(op.payload==='byte')return /^[0-9a-fA-F]{2}$/.test(byteValue)?Uint8Array.of(parseInt(byteValue,16)):null;
+    return Uint8Array.of(Number(stateValue));
+  }
   function payload() {
     const op=specs.ops.find(o=>String(o.v)===byId('op').value), root=byId('payloadFields');
     root.replaceChildren(); byId('payloadNote').textContent='';
@@ -325,23 +336,25 @@
       const hint=document.createElement('p');hint.className='hint';hint.textContent='IEEE 754 float32、リトルエンディアン、4バイト。NaN・無限大は不可。機器で決めた上限内の値を入力してください。';
       root.append(label,input,hint);
       if(op.v===19){const duty=document.createElement('p');duty.className='hint';duty.textContent='逆転対応ESC：−1〜+1。片方向ESC：0〜+1。対応範囲は接続するESCの設定に合わせてください。';root.append(duty);}
-      input.addEventListener('input',()=>{floatValue=input.value;render();});
-      const n=input.value.trim()===''?NaN:Number(input.value);if(!Number.isFinite(n))return null;
-      const buffer=new ArrayBuffer(4);new DataView(buffer).setFloat32(0,n,true);return new Uint8Array(buffer);
+      input.addEventListener('input',()=>{floatValue=input.value;renderResult(encodePayload(op));});
+      return encodePayload(op);
     }
     if(op.payload==='byte'){
       const label=document.createElement('label');label.htmlFor='byteValue';label.textContent='確認用データ（1バイト、16進数）';
       const input=document.createElement('input');input.id='byteValue';input.type='text';input.inputMode='text';input.maxLength=2;input.placeholder='例：A5';input.value=byteValue;
-      const hint=document.createElement('p');hint.className='hint';hint.textContent='診断要求ではこの値を送り、応答で同じ値が返ることを確認します。0〜FFの16進数を入力。';root.append(label,input,hint);input.addEventListener('input',()=>{byteValue=input.value;render();});
-      return /^[0-9a-fA-F]{2}$/.test(input.value)?Uint8Array.of(parseInt(input.value,16)):null;
+      const hint=document.createElement('p');hint.className='hint';hint.textContent='診断要求ではこの値を送り、応答で同じ値が返ることを確認します。0〜FFの16進数を入力。';root.append(label,input,hint);input.addEventListener('input',()=>{byteValue=input.value;renderResult(encodePayload(op));});
+      return encodePayload(op);
     }
     const label=document.createElement('label');label.htmlFor='stateValue';label.textContent='基板状態（1バイト）';
-    const select=document.createElement('select');select.id='stateValue';for(const [v,n] of [[0,'0 — 無効'],[1,'1 — 許可'],[2,'2 — 異常']])select.add(new Option(n,v));select.value=stateValue;root.append(label,select);select.addEventListener('change',()=>{stateValue=select.value;render();});enhanceDropdown(select);return Uint8Array.of(Number(select.value));
+    const select=document.createElement('select');select.id='stateValue';for(const [v,n] of [[0,'0 — 無効'],[1,'1 — 許可'],[2,'2 — 異常']])select.add(new Option(n,v));select.value=stateValue;root.append(label,select);select.addEventListener('change',()=>{stateValue=select.value;render();});enhanceDropdown(select);return encodePayload(op);
   }
   function render(){
     refreshOptions(); help();
-    const p=choose('priority'),k=choose('kind'),b=byId('board').value,d=choose('device'),i=byId('instance').value,o=specs.ops.find(x=>String(x.v)===byId('op').value),v=byId('version').value;
     const data=payload();
+    renderResult(data);
+  }
+  function renderResult(data){
+    const p=choose('priority'),k=choose('kind'),b=byId('board').value,d=choose('device'),i=byId('instance').value,o=specs.ops.find(x=>String(x.v)===byId('op').value),v=byId('version').value;
     const problems=[];
     if(p&&k&&((p.v===0||p.v===1)?k.v!==0:p.v===2?k.v!==1:p.v===3?![2,3].includes(k.v):true)) problems.push('priorityとkindの組み合わせを確認してください。');
     if(o&&d&&!isOpAllowed(o,d.v)) problems.push('この操作は選択した機器では使用できません。');
