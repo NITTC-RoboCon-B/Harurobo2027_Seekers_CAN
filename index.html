@@ -263,7 +263,7 @@
       });
       cancel.addEventListener('click',()=>editor.classList.add('hidden'));
       editor.append(input,descriptionInput,save,cancel);host.append(edit);
-      const addAlias=document.createElement('button');addAlias.type='button';aliasButton=addAlias;addAlias.className='add-device';addAlias.textContent='＋追加';addAlias.title='選択中の番号と同じCANコードの追加表示名を登録';
+      const addAlias=document.createElement('button');addAlias.type='button';aliasButton=addAlias;addAlias.className='add-device';addAlias.textContent='＋追加';addAlias.title='ビット値を選んで表示名を追加';
       aliasEditor=document.createElement('div');aliasEditor.className='device-add-editor hidden';
       const aliasNote=document.createElement('p');aliasNote.className='hint';aliasNote.textContent='ビット値を選んで表示名を追加します。既存の番号を選ぶと同じCANコードの別名になります。';
       const aliasValueLabel=document.createElement('label');aliasValueLabel.textContent='ビット値（番号）';
@@ -272,13 +272,13 @@
       const bitWidth={priority:2,kind:3,board:4,device:4,instance:4,op:8,version:4}[select.id]||4;
       const updateAliasBits=()=>{const value=Number(aliasValue.value);aliasBits.textContent=aliasValue.value===''?'番号を選ぶとビット表記を表示します。':`${bitWidth}ビット表記：${value.toString(2).padStart(bitWidth,'0')}`;};
       aliasValue.addEventListener('change',updateAliasBits);
-      let scopeBoard=null,scopeDevice=null;
+      let scopeBoard=null,scopeDevice=null;const instanceScopeFields=[];
       if(select.id==='instance'){
         const boardLabel=document.createElement('label');boardLabel.textContent='基板';scopeBoard=document.createElement('select');scopeBoard.setAttribute('aria-label','追加先の基板');
         scopeBoard.add(new Option('基板を選択',''));for(let n=0;n<16;n++)scopeBoard.add(new Option(`${n} — ${names.board[n]}`,String(n)));
         const deviceLabel=document.createElement('label');deviceLabel.textContent='デバイス';scopeDevice=document.createElement('select');scopeDevice.setAttribute('aria-label','追加先のデバイス');
         scopeDevice.add(new Option('デバイスを選択',''));for(const device of deviceChoices())scopeDevice.add(new Option(device.n,String(device.v)));
-        aliasEditor.append(boardLabel,scopeBoard,deviceLabel,scopeDevice);
+        instanceScopeFields.push(boardLabel,scopeBoard,deviceLabel,scopeDevice);
       }
       const aliasNameLabel=document.createElement('label');aliasNameLabel.textContent='追加する表示名';
       const aliasName=document.createElement('input');aliasName.type='text';aliasName.maxLength=32;aliasName.placeholder='例：緊急停止';aliasName.setAttribute('aria-label','追加する表示名');
@@ -298,7 +298,7 @@
         customChoices.push(choice);if(String(byId(select.id).value)===String(value)&&(select.id!=='instance'||scope===instanceKey()))select.dataset.choiceId=choice.id;aliasEditor.classList.add('hidden');persistNames('ビット値と表示名を共有設定へ保存しました。');syncDropdown(select);
       });
       aliasCancel.addEventListener('click',()=>aliasEditor.classList.add('hidden'));
-      aliasActions.append(aliasSave,aliasCancel);aliasEditor.append(aliasNote,aliasValueLabel,aliasValue,aliasBits,aliasNameLabel,aliasName,aliasDescriptionLabel,aliasDescription,aliasActions);host.append(addAlias);
+      aliasActions.append(aliasSave,aliasCancel);aliasEditor.append(aliasNote,...instanceScopeFields,aliasValueLabel,aliasValue,aliasBits,aliasNameLabel,aliasName,aliasDescriptionLabel,aliasDescription,aliasActions);host.append(addAlias);
       if(select.id==='device'){
         const add=document.createElement('button');add.type='button';add.className='add-device';add.textContent='＋機器追加';add.title='予約されている機器番号5〜15に新しい種別を追加';
         addEditor=document.createElement('div');addEditor.className='device-add-editor hidden';
